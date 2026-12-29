@@ -14,9 +14,9 @@ This fork adds three things for studying:
 - **Working on:** give each focus block a subject, either picked from your
   Todoist tasks or typed in. It shows in the bar and on the break screen, and
   a Todoist task can be marked done from the popup or the break screen.
-- **Study log:** every focus block that lasted at least a minute is recorded
-  with the minutes actually focused and the subject, and so is every
-  Todoist task marked done from the plugin. Optionally it is also appended to a markdown file such as an Obsidian note.
+- **Focus history:** every focus block that lasted at least a minute is
+  recorded locally with the minutes actually focused and the subject, and so is
+  every Todoist task marked done from the plugin.
   `uni-pomo report week` totals the time per subject.
 - **Music:** whatever is playing over MPRIS (YouTube Music or Pandora in a
   browser, Spotify, a podcast or audiobook app) is paused when a break starts
@@ -48,35 +48,19 @@ anything labelled `@study`):
 uni-pomo set todoistFilter '##WGU | @study'
 ```
 
-## Study log
+## Focus history
 
 Each focus block that ends (finished, skipped or stopped, at least one minute)
-is appended to `~/.local/state/uni-pomo/history.jsonl`. Paused time does not
-count. To also keep a markdown log, set `studyLog` to a file whose folder
-exists:
-
-```bash
-uni-pomo set studyLog "~/Obsidian/Journal/Study log.md"
-```
-
-The file is created with frontmatter on first use and gets one heading per
-day:
-
-```markdown
-## 2026-10-27 Tue
-- 14:05–14:30 · 25 min · [D340 ch.4 reading](https://app.todoist.com/app/task/…)
-- 14:31 · ✓ Done · [D340 ch.4 reading](https://app.todoist.com/app/task/…)
-- 14:35–14:47 · 12 min (stopped) · D340 ch.4 reading
-```
-
-A `✓ Done` line is written when a Todoist task is marked done from the popup
-or the break screen, whenever that happens (during focus, on the break or
-later), and it goes to `history.jsonl` too.
+is appended to `~/.local/state/uni-pomo/history.jsonl`, and so is each Todoist
+task marked done from the popup or the break screen. Paused time does not
+count. Nothing leaves your machine.
 
 `uni-pomo report [today|week|all]` prints the totals per subject and the tasks
 marked done.
 
 ## The popup
+
+The screenshots predate the subject picker and the extra toggles.
 
 ![Pomodoro popup in the bar](screenshots/popup.png)
 
@@ -86,8 +70,10 @@ marked done.
 - Focus presets (`15 · 25 · 50 · 90` min by default — right-click one to make
   it the default length).
 - Start a short or long break on demand.
-- Three toggles: silence notifications while focusing, full-screen break
-  screen, chime at the end of a block.
+- Subject: pick, change or clear it, and mark its Todoist task done.
+- Toggles: silence notifications while focusing, full-screen break screen,
+  start breaks automatically, start focus after a break, pause music during
+  breaks, chime at the end of a block.
 - Today's sessions and focused minutes.
 
 ## The break screen
@@ -160,8 +146,8 @@ omarchy plugin remove techywilbur.pomodoro
 ```
 
 That deletes the plugin folder and its bar entry. The plugin also creates
-`~/.local/state/uni-pomo/` (state and history) and, if you set them up, your
-Todoist token in `~/.config/uni-pomo/` and the `studyLog` file. Delete those by
+`~/.local/state/uni-pomo/` (state and history) and, if you set it up, your
+Todoist token in `~/.config/uni-pomo/`. Delete those by
 hand if you want them gone. If you installed the optional CLI, menu entries or
 keybinds below, remove those the same way you added them.
 
@@ -193,7 +179,6 @@ so keep the widget on the bar or the timer runs on the defaults.
 | `music` | `true` | Pause what's playing when a break starts, resume it on focus |
 | `showSubject` | `true` | Show the subject next to the countdown in the bar |
 | `todoistFilter` | `today \| overdue` | Todoist filter for the subject picker |
-| `studyLog` | `""` | Markdown file each focus block is appended to (empty = off) |
 
 Example entry:
 
@@ -220,6 +205,11 @@ uni-pomo break [min]         start a short break
 uni-pomo long [min]          start a long break
 uni-pomo extend <min>        add (or subtract) minutes on the running block
 uni-pomo hide | show         hide / show the break screen
+uni-pomo subject             pick what you're working on
+uni-pomo subject <text>      set it directly (`clear` clears it)
+uni-pomo done                mark the subject's Todoist task done
+uni-pomo report [today|week|all]
+                             focused time per subject
 uni-pomo panel               toggle the bar popup
 uni-pomo get <key>           read a setting
 uni-pomo set <key> <value>   write a setting (edits shell.json with jq)
@@ -270,14 +260,13 @@ omarchy-shell shell toggle techywilbur.pomodoro   # open / close the popup
   use `omarchy-notification-send`.
 - The plugin writes to `~/.config/omarchy/shell.json` only when you change a
   setting from the popup, and only its own widget entry.
-- `pomo-history` appends each focus block to `history.jsonl` and, if
-  `studyLog` is set, to that file. It refuses a log whose folder is missing or
-  that isn't a regular file (symlink, FIFO), and escapes markdown in subjects so a subject can't turn
-  into a link, tag or heading.
+- `pomo-history` appends each focus block to `history.jsonl`, which only you
+  can read. It refuses a symlink at that path.
 - `pomo-todoist` is the only part that uses the network. It talks to
   `api.todoist.com` (API v1) and only when you open the picker or mark a task
   done. It reads the token from `~/.config/uni-pomo/todoist-token`, which must
-  be a regular file you own with mode 600.
+  be a regular file you own with mode 600, and refuses HTTP redirects so the
+  token can't be forwarded to another host.
 - Music control uses the shell's MPRIS service. The `playerctld` proxy is
   skipped so nothing is paused twice.
 - No sudo or pkexec is required. Nothing is installed outside the plugin folder
@@ -291,9 +280,9 @@ Service.qml          engine, persistence, DND, break screen; IPC target `pomodor
 BarWidget.qml        bar label + popup; IPC target `techywilbur.pomodoro`
 PomoModel.js         pure logic: settings parsing, phases, formatting
 pomo-state-read      bounded, non-following state reader (python3, stdlib only)
-pomo-history         history.jsonl + markdown study log, and `report` (python3, stdlib only)
+pomo-history         history.jsonl and `report` (python3, stdlib only)
 pomo-todoist         Todoist API v1: list tasks for the picker, close a task (python3, stdlib only)
-tests/               node --test tests/*.test.mjs (PomoModel.js)
+tests/               node --test tests/*.test.mjs; python3 -m unittest discover tests
 uni-pomo             optional bash CLI
 extras/bindings.lua  optional Hyprland keybinds
 extras/omarchy-menu.jsonc  optional Omarchy menu entries
@@ -303,5 +292,5 @@ preview.png          marketplace preview
 
 ## License
 
-[MIT](LICENSE) © 2026 Wilbur Lindqvist. Subject, study log and music additions
+[MIT](LICENSE) © 2026 Wilbur Lindqvist. Subject, focus history and music additions
 by Artemio Ortiz.

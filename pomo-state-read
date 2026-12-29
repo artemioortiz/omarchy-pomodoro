@@ -31,9 +31,9 @@ MAX_BYTES = 16 * 1024
 STATE_DIR = os.path.join(os.path.expanduser("~"), ".local", "state", "uni-pomo")
 STATE_FILE = "state.json"
 
-DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-TASK_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
-PLAYER_RE = re.compile(r"^org\.mpris\.MediaPlayer2\.[A-Za-z0-9_.-]{1,200}$")
+DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
+TASK_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}\Z")
+PLAYER_RE = re.compile(r"^org\.mpris\.MediaPlayer2\.[A-Za-z0-9_.-]{1,200}\Z")
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 MS_MAX = 7 * 24 * 60 * 60 * 1000          # a block can't be longer than a week
 EPOCH_MS_MAX = 2 ** 53                    # anything above is not a real timestamp

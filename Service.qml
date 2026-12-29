@@ -20,9 +20,8 @@ import "PomoModel.js" as Pomo
 // scoped shell API with no access to shellConfig.
 //
 // Each focus block that ends (done, skipped or stopped, at least a minute) is
-// appended by `pomo-history` to ~/.local/state/uni-pomo/history.jsonl and,
-// when `studyLog` is set, to that markdown file, as is each Todoist task
-// marked done from here. Music playing over MPRIS is paused when a break
+// appended by `pomo-history` to ~/.local/state/uni-pomo/history.jsonl,
+// as is each Todoist task marked done from here. Music playing over MPRIS is paused when a break
 // starts and only what we paused is resumed on focus.
 //
 // IPC: `omarchy-shell pomodoro <status|start|pause|resume|toggle|stop|skip|
@@ -115,7 +114,7 @@ Item {
       if (phase === "focus") pauseMusic()
     }
     phase = nextPhase
-    plannedMs = Math.max(1, minutes) * 60000
+    plannedMs = Pomo.blockMs(minutes)
     remainingMs = plannedMs
     endsAt = now() + plannedMs
     running = true
@@ -153,7 +152,8 @@ Item {
   function complete() {
     running = false
     if (phase === "focus") {
-      endFocus("done")
+      // After a suspend this runs late: log the block as ending when it did.
+      endFocus("done", Math.min(now(), endsAt || now()))
       cyclesDone += 1
       chime(config.soundFocusEnd)
       var kind = Pomo.nextBreakKind(cyclesDone, config.longEvery)
@@ -230,13 +230,11 @@ Item {
   function extend(minutes) {
     var ms = Number(minutes) * 60000
     if (!ms || !active) return
-    if (running) {
-      endsAt += ms
-      remainingMs = Math.max(0, endsAt - now())
-    } else {
-      remainingMs = Math.max(0, remainingMs + ms)
-    }
-    plannedMs = Math.max(plannedMs + ms, remainingMs, 60000)
+    var left = running ? Math.max(0, endsAt - now()) : remainingMs
+    var next = Pomo.extendBlock(plannedMs, left, ms)
+    plannedMs = next.plannedMs
+    remainingMs = next.remainingMs
+    if (running) endsAt = now() + remainingMs
     if (running && remainingMs <= 0) { complete(); return }
     persist()
   }
@@ -255,11 +253,11 @@ Item {
 
   // Close the open focus block: count the minutes actually focused (paused
   // time excluded) and log it. Blocks under a minute are dropped as misclicks.
-  function endFocus(outcome) {
+  function endFocus(outcome, endedAt) {
     if (!focusStartedAt) return
     var left = running ? Math.max(0, endsAt - now()) : remainingMs
     var focusedMs = outcome === "done" ? plannedMs : Math.max(0, plannedMs - left)
-    var entry = Pomo.focusEntry(focusStartedAt, now(), focusedMs, plannedMs, outcome,
+    var entry = Pomo.focusEntry(focusStartedAt, endedAt || now(), focusedMs, plannedMs, outcome,
                                 subject, subjectDone ? "" : subjectTaskId)
     focusStartedAt = 0
     if (entry.minutes < 1) return
@@ -322,9 +320,7 @@ Item {
 
   function writeHistory(verb, entry) {
     if (!historyPath) return
-    var cmd = ["python3", historyPath, verb, JSON.stringify(entry)]
-    if (config.studyLog) cmd.push("--log", config.studyLog)
-    historyWriter.queue.push(cmd)
+    historyWriter.queue.push(["python3", historyPath, verb, JSON.stringify(entry)])
     historyWriter.next()
   }
 
@@ -339,7 +335,7 @@ Item {
     }
     stderr: StdioCollector {
       waitForEnd: true
-      onStreamFinished: if (text.trim()) root.notify("Study log", text.trim().replace(/^pomo-history: /, ""), "󰀦")
+      onStreamFinished: if (text.trim()) root.notify("Focus history", text.trim().replace(/^pomo-history: /, ""), "󰀦")
     }
     onExited: Qt.callLater(next)
   }
@@ -395,7 +391,7 @@ Item {
 
   Process {
     id: dndReader
-    command: [root.omarchyPath + "/bin/omarchy-shell", "notifications", "dndState"]
+    command: [root.omarchyPath + "/bin/omarchy-shell", "notifications", "isDnd"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
@@ -560,7 +556,7 @@ Item {
   }
 
   Component.onCompleted: {
-    Quickshell.execDetached(["mkdir", "-p", root.stateDir])
+    Quickshell.execDetached(["mkdir", "-p", "-m", "700", root.stateDir])
     hydrateFallback.start()
     Qt.callLater(function() {
       if (root.stateReaderPath) stateReader.running = true

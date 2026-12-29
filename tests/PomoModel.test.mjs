@@ -14,11 +14,9 @@ test("config fills in the new settings", () => {
   assert.equal(c.music, true)
   assert.equal(c.showSubject, true)
   assert.equal(c.todoistFilter, "today | overdue")
-  assert.equal(c.studyLog, "")
-  const d = Pomo.config({ music: "false", todoistFilter: "##WGU | @study", studyLog: "~/Obsidian/Journal/Study log.md" })
+  const d = Pomo.config({ music: "false", todoistFilter: "##WGU | @study" })
   assert.equal(d.music, false)
   assert.equal(d.todoistFilter, "##WGU | @study")
-  assert.equal(d.studyLog, "~/Obsidian/Journal/Study log.md")
 })
 
 test("cleanSubject flattens control characters and caps length", () => {
@@ -73,4 +71,18 @@ test("playersToPause skips proxies, idle and uncontrollable players", () => {
     "org.mpris.MediaPlayer2.chromium.instance42",
     "org.mpris.MediaPlayer2.pandora"
   ])
+})
+
+test("extendBlock keeps planned = elapsed + remaining", () => {
+  const min = 60000
+  assert.deepEqual(Pomo.extendBlock(25 * min, 10 * min, 5 * min), { plannedMs: 30 * min, remainingMs: 15 * min })
+  // 20 min in, 5 left, minus 10: the 20 focused minutes must survive.
+  assert.deepEqual(Pomo.extendBlock(25 * min, 5 * min, -10 * min), { plannedMs: 20 * min, remainingMs: 0 })
+  assert.equal(Pomo.extendBlock(25 * min, 5 * min, Infinity).remainingMs, 24 * 60 * min)
+})
+
+test("blockMs clamps to a minute and a day", () => {
+  assert.equal(Pomo.blockMs(0), 60000)
+  assert.equal(Pomo.blockMs(25), 25 * 60000)
+  assert.equal(Pomo.blockMs(Infinity), 24 * 60 * 60000)
 })
