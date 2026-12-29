@@ -1,23 +1,16 @@
 #!/usr/bin/env python3
 """Focus-block history for the pomodoro plugin.
 
-  pomo-history append <entry-json> [--log <markdown file>]
-  pomo-history done <event-json> [--log <markdown file>]
+  pomo-history append <entry-json>
+  pomo-history done <event-json>
   pomo-history report [today|week|all]
 
-`append` adds one focus block to ~/.local/state/uni-pomo/history.jsonl (the
-source of truth) and, with --log, one line under today's heading in a
-markdown study log such as an Obsidian note. `done` does the same for a
-Todoist task marked done from the plugin:
-
-    ## 2026-10-27 Tue
-    - 14:05–14:30 · 25 min · D340 ch.4 reading
-    - 14:31 · ✓ Done · D340 ch.4 reading
+`append` adds one focus block to ~/.local/state/uni-pomo/history.jsonl.
+`done` does the same for a Todoist task marked done from the plugin.
+`report` totals minutes per subject and lists the tasks marked done.
 
 Entries come from Service.qml (PomoModel.focusEntry / doneEntry) and are
-re-validated here. The log's parent folder must already exist, so a typo in the path
-never scatters new folders around. `report` totals minutes per subject.
-Standard library only.
+re-validated here. Standard library only.
 """
 
 import datetime
@@ -29,24 +22,9 @@ import sys
 
 STATE_DIR = os.path.join(os.path.expanduser("~"), ".local", "state", "uni-pomo")
 HISTORY = os.path.join(STATE_DIR, "history.jsonl")
-TASK_URL = "https://app.todoist.com/app/task/"
-TASK_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+TASK_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}\Z")
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]+")
-EPOCH_MS_MAX = 2 ** 53
-TAIL_BYTES = 64 * 1024
-
-LOG_HEADER = """---
-type: note
-created: {day}
-tags: [study, log]
----
-# Study log
-
-> [!ai]
-> Written by the Pomodoro plugin: one line per focus block (✓ marks a task done), newest at the bottom.
-> Totals: `uni-pomo report week`.
-"""
-
+EPOCH_MS_MAX = 253402214400000  # 9999-12-31; datetime can't go past year 9999
 
 def clean(text, limit):
     s = CONTROL_RE.sub(" ", str(text or ""))
@@ -124,65 +102,9 @@ def append_history(entry):
         os.close(fd)
 
 
-def md_text(text):
-    # Keep a subject from turning into markdown structure (links, tags, headings).
-    return re.sub(r"([\\\[\]#*_`|<>])", r"\\\1", text)
-
-
-def subject_md(entry):
-    subject = md_text(entry["subject"]) if entry["subject"] else "No subject"
-    if entry["taskId"]:
-        subject = "[%s](%s%s)" % (subject, TASK_URL, entry["taskId"])
-    return subject
-
-
-def log_line(entry):
-    if entry.get("kind") == "done":
-        return "- " + " · ".join([local(entry["at"]).strftime("%H:%M"), "✓ Done", subject_md(entry)]) + "\n"
-    start, end = local(entry["start"]), local(entry["end"])
-    when = start.strftime("%H:%M") + "–" + end.strftime("%H:%M")
-    mins = "%d min" % entry["minutes"]
-    if entry["outcome"] != "done":
-        mins += " (%s)" % entry["outcome"]
-    return "- " + " · ".join([when, mins, subject_md(entry)]) + "\n"
-
-
-def append_log(path, entry):
-    path = os.path.expanduser(path)
-    parent = os.path.dirname(path) or "."
-    if not os.path.isdir(parent):
-        raise OSError("study log folder does not exist: " + parent)
-    # O_NOFOLLOW + fstat on the open descriptor: a symlink, FIFO or device at
-    # the path is refused instead of written through or blocked on.
-    try:
-        fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o644)
-    except OSError as e:
-        raise OSError("study log %s: %s" % (path, e.strerror))
-    try:
-        st = os.fstat(fd)
-        size = st.st_size
-        if not stat.S_ISREG(st.st_mode):
-            raise OSError("study log is not a regular file: " + path)
-        # Only the tail matters: is the last day heading today's?
-        tail = os.pread(fd, TAIL_BYTES, max(0, size - TAIL_BYTES)).decode("utf-8", "replace")
-
-        start = local(entry["at"] if entry.get("kind") == "done" else entry["start"])
-        heading = "## " + start.strftime("%Y-%m-%d %a")
-        out = LOG_HEADER.format(day=start.strftime("%Y-%m-%d")) if size == 0 else ""
-        headings = [l for l in tail.splitlines() if l.startswith("## ")]
-        if not headings or headings[-1].strip() != heading:
-            if tail and not tail.endswith("\n"):
-                out += "\n"
-            out += "\n" + heading + "\n"
-        out += log_line(entry)
-        os.write(fd, out.encode("utf-8"))
-    finally:
-        os.close(fd)
-
-
 def read_history(check=validate):
     try:
-        with open(HISTORY, encoding="utf-8") as f:
+        with open(HISTORY, encoding="utf-8", errors="replace") as f:
             for line in f:
                 try:
                     yield check(line)
@@ -229,25 +151,17 @@ def hours(mins):
 
 
 def main(argv):
-    if len(argv) >= 2 and argv[0] in ("append", "done"):
-        log = None
-        if len(argv) == 4 and argv[2] == "--log":
-            log = argv[3]
-        elif len(argv) != 2:
-            print("usage: pomo-history %s <entry-json> [--log <file>]" % argv[0], file=sys.stderr)
-            return 1
+    if len(argv) == 2 and argv[0] in ("append", "done"):
         try:
             entry = (validate if argv[0] == "append" else validate_done)(argv[1])
         except (ValueError, TypeError) as e:
             print("pomo-history: rejected entry: %s" % e, file=sys.stderr)
             return 2
-        append_history(entry)
-        if log:
-            try:
-                append_log(log, entry)
-            except OSError as e:
-                print("pomo-history: %s" % e, file=sys.stderr)
-                return 3
+        try:
+            append_history(entry)
+        except OSError as e:
+            print("pomo-history: %s" % e, file=sys.stderr)
+            return 3
         return 0
     if argv and argv[0] == "report":
         return report(argv[1] if len(argv) > 1 else "today")

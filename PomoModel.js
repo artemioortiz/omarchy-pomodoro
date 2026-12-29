@@ -21,12 +21,12 @@ var DEFAULTS = {
   staleAfter: 30,       // minutes past the end after which a restored timer is dropped
   music: true,          // pause what's playing on a break, resume it when focus starts again
   showSubject: true,    // show the subject next to the countdown in the bar
-  todoistFilter: "today | overdue", // Todoist filter for the subject picker
-  studyLog: ""          // markdown file each focus block is appended to; empty = off
+  todoistFilter: "today | overdue" // Todoist filter for the subject picker
 }
 
 var SUBJECT_MAX = 120
 var RECENT_MAX = 8
+var BLOCK_MAX_MS = 24 * 60 * 60000 // longest block; also keeps state.json in the reader's range
 
 var BREAK_TIPS = [
   "Stand up. Roll your shoulders.",
@@ -34,7 +34,7 @@ var BREAK_TIPS = [
   "Water. Then more water.",
   "Breathe out longer than you breathe in.",
   "Step away from the keyboard — it will wait.",
-  "Ta en paus. Skärmen springer inte iväg.",
+  "Take the break. The screen isn't going anywhere.",
   "Stretch the hands that just did the work.",
   "Walk to a window."
 ]
@@ -74,8 +74,7 @@ function config(entry) {
     staleAfter: num(e.staleAfter, DEFAULTS.staleAfter, 1, 24 * 60),
     music: bool(e.music, DEFAULTS.music),
     showSubject: bool(e.showSubject, DEFAULTS.showSubject),
-    todoistFilter: e.todoistFilter ? String(e.todoistFilter) : DEFAULTS.todoistFilter,
-    studyLog: e.studyLog ? String(e.studyLog) : DEFAULTS.studyLog
+    todoistFilter: e.todoistFilter ? String(e.todoistFilter) : DEFAULTS.todoistFilter
   }
 }
 
@@ -87,9 +86,17 @@ function mmss(ms) {
   return (m < 10 ? "0" : "") + m + ":" + (s < 10 ? "0" : "") + s
 }
 
-function minutesLabel(ms) {
-  var m = Math.round(ms / 60000)
-  return m + " min"
+// Length of a new block in ms, from minutes.
+function blockMs(minutes) {
+  return Math.min(BLOCK_MAX_MS, Math.max(1, minutes) * 60000)
+}
+
+// Add (or take off) ms on a block. The planned length is always the time
+// already spent plus what is left, so a finished block logs what was focused.
+function extendBlock(plannedMs, remainingMs, ms) {
+  var elapsed = Math.max(0, plannedMs - remainingMs)
+  var left = Math.min(BLOCK_MAX_MS, Math.max(0, remainingMs + ms))
+  return { plannedMs: elapsed + left, remainingMs: left }
 }
 
 function phaseLabel(phase, readyNext) {
@@ -194,7 +201,7 @@ function shorten(text, max) {
 
 // ---- history
 
-// One focus block as it goes to history.jsonl and the study log.
+// One focus block as it goes to history.jsonl.
 // focusedMs excludes paused time; outcome is done | skipped | stopped.
 function focusEntry(startedAt, endedAt, focusedMs, plannedMs, outcome, subject, taskId) {
   return {
@@ -208,7 +215,7 @@ function focusEntry(startedAt, endedAt, focusedMs, plannedMs, outcome, subject, 
   }
 }
 
-// A Todoist task marked done from the plugin, for the same history and log.
+// A Todoist task marked done from the plugin, for the same history.
 function doneEntry(at, subject, taskId) {
   return { kind: "done", at: Math.round(at), subject: cleanSubject(subject), taskId: cleanTaskId(taskId) }
 }

@@ -27,7 +27,7 @@ import urllib.request
 
 API = "https://api.todoist.com/api/v1/"
 TOKEN_PATH = os.path.join(os.path.expanduser("~"), ".config", "uni-pomo", "todoist-token")
-TASK_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+TASK_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}\Z")
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]+")
 MAX_PAGES = 3
 TIMEOUT = 10
@@ -58,6 +58,17 @@ def read_token():
     return token
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """urllib resends the Authorization header to wherever a redirect points,
+    even another host. The API never needs one, so refuse them all."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+OPENER = urllib.request.build_opener(NoRedirect)
+
+
 def request(token, method, path, params=None):
     url = API + path
     if params:
@@ -67,7 +78,7 @@ def request(token, method, path, params=None):
         "User-Agent": "omarchy-pomodoro",
     })
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+        with OPENER.open(req, timeout=TIMEOUT) as resp:
             body = resp.read(4 * 1024 * 1024)
     except urllib.error.HTTPError as e:
         if e.code in (401, 403):
@@ -151,7 +162,7 @@ def main(argv):
             result = {"ok": False, "error": "usage: pomo-todoist list [filter] | close <task-id>"}
     except Fail as e:
         result = {"ok": False, "error": str(e)}
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, AttributeError):
         result = {"ok": False, "error": "unexpected response from Todoist"}
     print(json.dumps(result, ensure_ascii=False))
     return 0

@@ -26,7 +26,7 @@
 #   uni-pomo set <key> <value>   write a setting (focus, shortBreak, longBreak,
 #                                longEvery, dnd, overlay, sound, notify,
 #                                autoStartBreak, autoStartFocus, overlayDim, presets,
-#                                music, showSubject, todoistFilter, studyLog)
+#                                music, showSubject, todoistFilter)
 #   uni-pomo settings            print all settings
 
 set -euo pipefail
@@ -47,19 +47,20 @@ entry_path() {
 get_setting() {
   local p; p=$(entry_path)
   [[ -n $p ]] || { echo "plugin entry not found in $CFG" >&2; exit 1; }
-  jq -r --argjson p "$p" --arg k "$1" 'getpath($p)[$k] // empty' "$CFG"
+  jq -r --argjson p "$p" --arg k "$1" 'getpath($p)[$k] | if . == null then empty else . end' "$CFG"
 }
 
 set_setting() {
-  local p tmp val=$2
+  local p tmp val=$2 cfg
   p=$(entry_path)
   [[ -n $p ]] || { echo "plugin entry not found in $CFG" >&2; exit 1; }
   # numbers, booleans and JSON arrays pass through; anything else is a string
   if ! jq -e --argjson v "$val" 'true' >/dev/null 2>&1 <<<'null'; then val=$(jq -Rn --arg v "$val" '$v'); fi
-  tmp=$(mktemp "$(dirname "$CFG")/.shell.json.XXXXXX")
+  cfg=$(readlink -f "$CFG") # write through a dotfiles symlink instead of replacing it
+  tmp=$(mktemp "$(dirname "$cfg")/.shell.json.XXXXXX")
   jq --argjson p "$p" --arg k "$1" --argjson v "$val" 'setpath($p + [$k]; $v)' "$CFG" >"$tmp"
-  chmod --reference="$CFG" "$tmp" # mktemp's 600 would otherwise replace the config's mode
-  mv "$tmp" "$CFG"
+  chmod --reference="$cfg" "$tmp" # mktemp's 600 would otherwise replace the config's mode
+  mv "$tmp" "$cfg"
   # The shell's file watcher misses a rename over the file, so ask it to re-read.
   omarchy-shell shell reloadConfig >/dev/null 2>&1 || true
   echo "$1 = $val"
@@ -137,6 +138,6 @@ report) python3 "$DIR/pomo-history" report "${2:-today}" ;;
 get) get_setting "${2:?key}" ;;
 set) set_setting "${2:?key}" "${3:?value}" ;;
 settings) p=$(entry_path); [[ -n $p ]] && jq --argjson p "$p" 'getpath($p)' "$CFG" ;;
--h|--help|help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//' ;;
+-h|--help|help) sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//' ;;
 *) echo "unknown command: $1 (try uni-pomo help)" >&2; exit 1 ;;
 esac
